@@ -1,0 +1,15 @@
+blockchain:
+  ganache_url: "http://127.0.0.1:8545"
+  # These are filled automatically by deploy_contract.py
+  contract_address: "0xe78A0F7E598Cc8b0Bb87894B0F60dD2a88d6a8Ab"
+  abi_file: "config/contract_abi.json"
+
+drones:
+  ids:
+    - "DRONE-1"
+    - "DRONE-2"
+    - "DRONE-3"
+  update_interval_sec: 5
+
+dashboard:
+  refresh_interval_sec: 5

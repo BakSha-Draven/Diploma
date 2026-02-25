@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drone Blockchain Dashboard</title>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', Consolas, monospace;
+    background: #0a0e17;
+    color: #c8d6e5;
+    min-height: 100vh;
+  }
+
+  header {
+    background: linear-gradient(135deg, #0f1923 0%, #1a2a3a 100%);
+    padding: 16px 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #1e90ff44;
+  }
+  header h1 { font-size: 20px; color: #1e90ff; font-weight: 600; letter-spacing: 1px; }
+  .header-stats { display: flex; gap: 24px; font-size: 13px; }
+  .header-stats .stat { color: #8899aa; }
+  .header-stats .stat strong { color: #1e90ff; font-size: 15px; }
+  .status-dot {
+    display: inline-block; width: 8px; height: 8px;
+    border-radius: 50%; background: #2ecc71; margin-right: 6px;
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    grid-template-rows: auto auto;
+    gap: 16px;
+    padding: 16px 24px;
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+
+  .panel {
+    background: #111927;
+    border: 1px solid #1e3a5f;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .panel-title {
+    background: #0f1e30;
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #5ba3d9;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border-bottom: 1px solid #1e3a5f;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .panel-hint { font-size: 11px; color: #445566; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .panel-body { padding: 16px; }
+
+  /* 3D Map */
+  .map-panel { grid-column: 1; grid-row: 1 / 3; }
+  #mapContainer {
+    width: 100%;
+    height: 520px;
+    background: #05080f;
+    border-radius: 6px;
+    border: 1px solid #1e3a5f;
+    position: relative;
+    overflow: hidden;
+    cursor: grab;
+  }
+  #mapContainer:active { cursor: grabbing; }
+  #mapContainer canvas { display: block; }
+
+  /* CSS2D labels */
+  .drone-label {
+    padding: 4px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-family: Consolas, monospace;
+    pointer-events: none;
+    white-space: nowrap;
+    line-height: 1.6;
+    background: rgba(5, 10, 20, 0.82);
+    border: 1px solid;
+    backdrop-filter: blur(2px);
+  }
+
+  /* Drone Cards */
+  .cards-panel { grid-column: 2; grid-row: 1; }
+  .drone-cards { display: flex; flex-direction: column; gap: 10px; }
+  .drone-card {
+    background: #0d1520;
+    border: 1px solid #1e3a5f;
+    border-left: 4px solid #1e90ff;
+    border-radius: 6px;
+    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    align-items: center;
+  }
+  .drone-card.drone-0 { border-left-color: #e74c3c; }
+  .drone-card.drone-1 { border-left-color: #2ecc71; }
+  .drone-card.drone-2 { border-left-color: #f39c12; }
+  .drone-name { font-weight: 700; font-size: 15px; }
+  .drone-coords { font-size: 12px; color: #8899aa; font-family: Consolas, monospace; }
+  .drone-meta { text-align: right; font-size: 12px; color: #8899aa; }
+  .battery-bar {
+    width: 100%; height: 8px; background: #1a2235;
+    border-radius: 4px; overflow: hidden; margin-top: 4px; grid-column: 1 / -1;
+  }
+  .battery-fill { height: 100%; border-radius: 4px; transition: width 0.6s ease, background 0.6s ease; }
+
+  /* Log */
+  .log-panel { grid-column: 2; grid-row: 2; }
+  .log-list { max-height: 240px; overflow-y: auto; font-size: 12px; font-family: Consolas, monospace; }
+  .log-list::-webkit-scrollbar { width: 6px; }
+  .log-list::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 3px; }
+  .log-entry { padding: 4px 0; border-bottom: 1px solid #0a1220; display: flex; gap: 10px; }
+  .log-time { color: #556677; min-width: 65px; }
+  .log-drone { font-weight: 600; min-width: 72px; }
+  .log-drone.d0 { color: #e74c3c; }
+  .log-drone.d1 { color: #2ecc71; }
+  .log-drone.d2 { color: #f39c12; }
+  .log-msg { color: #8899aa; }
+  .log-arrow { color: #1e90ff; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="status-dot"></span> BLOCKCHAIN-DRONE DASHBOARD</h1>
+  <div class="header-stats">
+    <div class="stat">Records: <strong id="recordCount">0</strong></div>
+    <div class="stat">Updated: <strong id="serverTime">--</strong></div>
+    <div class="stat">Ganache: <strong>127.0.0.1:8545</strong></div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- 3D Drone Map -->
+  <div class="panel map-panel">
+    <div class="panel-title">
+      3D Live Drone Map
+      <span class="panel-hint">drag to rotate &nbsp;|&nbsp; scroll to zoom &nbsp;|&nbsp; right-drag to pan</span>
+    </div>
+    <div class="panel-body" style="padding:0">
+      <div id="mapContainer"></div>
+    </div>
+  </div>
+
+  <!-- Drone Status Cards -->
+  <div class="panel cards-panel">
+    <div class="panel-title">Drone Telemetry</div>
+    <div class="panel-body">
+      <div class="drone-cards" id="droneCards"></div>
+    </div>
+  </div>
+
+  <!-- Communication Log -->
+  <div class="panel log-panel">
+    <div class="panel-title">Blockchain Communication Log</div>
+    <div class="panel-body">
+      <div class="log-list" id="logList"></div>
+    </div>
+  </div>
+
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls }   from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+// ─── Config ───────────────────────────────────────────────────────────────────
+const COLORS_HEX = [0xe74c3c, 0x2ecc71, 0xf39c12];
+const COLORS_STR = ['#e74c3c', '#2ecc71', '#f39c12'];
+const DRONE_NAMES = ['DRONE-1', 'DRONE-2', 'DRONE-3'];
+const MAX_TRAIL   = 50;
+
+// ─── Renderer setup ───────────────────────────────────────────────────────────
+const container = document.getElementById('mapContainer');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+container.appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.domElement.style.position = 'absolute';
+labelRenderer.domElement.style.top  = '0';
+labelRenderer.domElement.style.left = '0';
+labelRenderer.domElement.style.pointerEvents = 'none';
+container.appendChild(labelRenderer.domElement);
+
+function resize() {
+  const w = container.clientWidth, h = 520;
+  renderer.setSize(w, h);
+  labelRenderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+// ─── Scene ────────────────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05080f);
+scene.fog = new THREE.FogExp2(0x05080f, 0.0035);
+
+// ─── Camera ───────────────────────────────────────────────────────────────────
+const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 3000);
+camera.position.set(160, 120, 200);
+
+// ─── Orbit Controls ───────────────────────────────────────────────────────────
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping    = true;
+controls.dampingFactor    = 0.06;
+controls.autoRotate       = true;
+controls.autoRotateSpeed  = 0.35;
+controls.minDistance      = 60;
+controls.maxDistance      = 700;
+controls.target.set(0, 25, 0);
+controls.addEventListener('start', () => { controls.autoRotate = false; });
+
+// ─── Lights ───────────────────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x1a2a4a, 3));
+const sun = new THREE.DirectionalLight(0x6699cc, 1.5);
+sun.position.set(150, 300, 100);
+scene.add(sun);
+// Per-drone point lights added later
+
+// ─── Floor grid ───────────────────────────────────────────────────────────────
+const grid = new THREE.GridHelper(260, 26, 0x1e3a5f, 0x111d30);
+scene.add(grid);
+
+// Subtle floor plane for reflections
+const floorGeo = new THREE.PlaneGeometry(260, 260);
+const floorMat = new THREE.MeshStandardMaterial({
+  color: 0x060c18, roughness: 1, transparent: true, opacity: 0.6,
+});
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.1;
+scene.add(floor);
+
+// ─── Axis arrows ──────────────────────────────────────────────────────────────
+const axLen = 90;
+scene.add(new THREE.ArrowHelper(new THREE.Vector3(1,0,0), new THREE.Vector3(-130,0,-130), axLen, 0xff3333, 9, 5));
+scene.add(new THREE.ArrowHelper(new THREE.Vector3(0,1,0), new THREE.Vector3(-130,0,-130), axLen, 0x33ff66, 9, 5));
+scene.add(new THREE.ArrowHelper(new THREE.Vector3(0,0,1), new THREE.Vector3(-130,0,-130), axLen, 0x3366ff, 9, 5));
+
+// Axis labels
+function makeAxisLabel(text, position, color) {
+  const div = document.createElement('div');
+  div.style.cssText = `color:${color};font-size:12px;font-family:Consolas;font-weight:700;pointer-events:none`;
+  div.textContent = text;
+  const obj = new CSS2DObject(div);
+  obj.position.copy(position);
+  scene.add(obj);
+}
+makeAxisLabel('X',  new THREE.Vector3(-130+axLen+12, 0, -130),   '#ff5555');
+makeAxisLabel('Y↑', new THREE.Vector3(-130, axLen+12, -130),     '#55ff88');
+makeAxisLabel('Z',  new THREE.Vector3(-130, 0, -130+axLen+12),   '#5588ff');
+
+// ─── Per-drone objects ────────────────────────────────────────────────────────
+const droneObjs = DRONE_NAMES.map((name, i) => {
+  const colorHex = COLORS_HEX[i];
+  const colorStr = COLORS_STR[i];
+  const color    = new THREE.Color(colorHex);
+
+  // Body sphere
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(3.5, 24, 24),
+    new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.6, shininess: 80 })
+  );
+  scene.add(body);
+
+  // Inner glow
+  const glow = new THREE.Mesh(
+    new THREE.SphereGeometry(7, 16, 16),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, side: THREE.BackSide })
+  );
+  body.add(glow);
+
+  // Outer halo
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(12, 16, 16),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.04, side: THREE.BackSide })
+  );
+  body.add(halo);
+
+  // Point light attached to drone
+  const light = new THREE.PointLight(colorHex, 1.2, 60);
+  body.add(light);
+
+  // Altitude drop line (from drone to floor)
+  const altPts = [new THREE.Vector3(0,0,0), new THREE.Vector3(0,-200,0)];
+  const altLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(altPts),
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.25 })
+  );
+  body.add(altLine);
+
+  // Shadow circle on floor
+  const shadowGeo = new THREE.CircleGeometry(6, 32);
+  const shadowMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18 });
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.05;
+  scene.add(shadow);
+
+  // Trail line
+  const trailPos = new Float32Array(MAX_TRAIL * 3);
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+  trailGeo.setDrawRange(0, 0);
+  const trailLine = new THREE.Line(
+    trailGeo,
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55, linewidth: 2 })
+  );
+  scene.add(trailLine);
+
+  // CSS2D label
+  const labelDiv = document.createElement('div');
+  labelDiv.className = 'drone-label';
+  labelDiv.style.color       = colorStr;
+  labelDiv.style.borderColor = colorStr;
+  const labelObj = new CSS2DObject(labelDiv);
+  labelObj.position.set(0, 10, 0);
+  body.add(labelObj);
+
+  return { name, body, shadow, trailLine, trailGeo, trailPos, trailPoints: [], labelDiv, altLine };
+});
+
+// ─── Drone-to-drone communication lines ──────────────────────────────────────
+const PAIRS = [[0,1],[0,2],[1,2]];
+
+const commLines = PAIRS.map(([a, b]) => {
+  // Dashed line between the two drones
+  const pts = [new THREE.Vector3(), new THREE.Vector3()];
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const mat = new THREE.LineDashedMaterial({
+    color: 0x00cfff, transparent: true, opacity: 0.40,
+    dashSize: 7, gapSize: 4,
+  });
+  const line = new THREE.Line(geo, mat);
+  line.computeLineDistances();
+  scene.add(line);
+
+  // Distance label floating at midpoint
+  const distDiv = document.createElement('div');
+  distDiv.style.cssText =
+    'color:#00cfff;font-size:10px;font-family:Consolas;pointer-events:none;' +
+    'background:rgba(3,6,16,0.80);padding:2px 6px;border-radius:3px;' +
+    'border:1px solid #00cfff44;letter-spacing:0.5px;';
+  const distObj = new CSS2DObject(distDiv);
+  scene.add(distObj);
+
+  return { line, geo, mat, distDiv, distObj };
+});
+
+// ─── Data-packet pool ─────────────────────────────────────────────────────────
+const activePackets = [];
+const _packetGeo    = new THREE.SphereGeometry(2.2, 10, 10);
+
+function spawnPacket(fromIdx, toIdx) {
+  const mat  = new THREE.MeshBasicMaterial({ color: COLORS_HEX[fromIdx], transparent: true, opacity: 0.95 });
+  const mesh = new THREE.Mesh(_packetGeo, mat);
+
+  // Small trailing halo
+  const haloMat  = new THREE.MeshBasicMaterial({ color: COLORS_HEX[fromIdx], transparent: true, opacity: 0.20, side: THREE.BackSide });
+  const haloMesh = new THREE.Mesh(new THREE.SphereGeometry(5, 8, 8), haloMat);
+  mesh.add(haloMesh);
+
+  scene.add(mesh);
+  activePackets.push({ mesh, fromIdx, toIdx, t: 0, speed: 0.014 + Math.random() * 0.010 });
+}
+
+function triggerBurst() {
+  PAIRS.forEach(([a, b]) => {
+    spawnPacket(a, b);
+    spawnPacket(b, a);
+  });
+}
+
+let _lastRecordCount = 0;
+
+// ─── World → Three.js coordinate mapping ─────────────────────────────────────
+// Drone: x=east, y=north, z=altitude
+// Three: x=east, y=up(altitude), z=south
+function toThree(dx, dy, dz) {
+  return new THREE.Vector3(dx, dz, -dy);
+}
+
+// ─── Update 3D scene from API data ───────────────────────────────────────────
+const _clock = new THREE.Clock();
+
+function updateScene(drones) {
+  const t = _clock.getElapsedTime();
+
+  drones.forEach((d, i) => {
+    const obj = droneObjs[i];
+    const pos = toThree(d.x, d.y, d.z);
+
+    // Move body
+    obj.body.position.copy(pos);
+
+    // Gentle bob animation
+    obj.body.position.y += Math.sin(t * 1.4 + i * 2.1) * 0.8;
+
+    // Shadow follows on floor
+    obj.shadow.position.set(pos.x, 0.05, pos.z);
+    const groundDist = Math.max(0.1, pos.y);
+    const shadowScale = Math.max(0.3, 1.5 - groundDist / 80);
+    obj.shadow.scale.setScalar(shadowScale);
+
+    // Altitude drop line endpoint
+    const altPos = obj.altLine.geometry.attributes.position;
+    altPos.setXYZ(1, 0, -(pos.y + Math.sin(t * 1.4 + i * 2.1) * 0.8), 0);
+    altPos.needsUpdate = true;
+
+    // Trail
+    obj.trailPoints.push(pos.clone());
+    if (obj.trailPoints.length > MAX_TRAIL) obj.trailPoints.shift();
+    const pts = obj.trailPoints;
+    for (let k = 0; k < pts.length; k++) {
+      obj.trailPos[k*3]   = pts[k].x;
+      obj.trailPos[k*3+1] = pts[k].y;
+      obj.trailPos[k*3+2] = pts[k].z;
+    }
+    obj.trailGeo.attributes.position.needsUpdate = true;
+    obj.trailGeo.setDrawRange(0, pts.length);
+
+    // Label
+    const batColor = d.battery > 50 ? '#2ecc71' : d.battery > 20 ? '#f39c12' : '#e74c3c';
+    obj.labelDiv.innerHTML =
+      `<strong>${d.name || d.id}</strong><br>` +
+      `<span style="color:#8899aa">(${d.x}, ${d.y}, ${d.z})</span><br>` +
+      `<span style="color:${batColor}">&#9679; ${d.battery}%</span>`;
+
+    // Pulse glow based on battery
+    const glowMesh = obj.body.children[0];
+    glowMesh.material.opacity = 0.08 + 0.10 * (0.5 + 0.5 * Math.sin(t * 2 + i));
+  });
+}
+
+// ─── Update communication lines each frame ───────────────────────────────────
+function updateCommLines() {
+  PAIRS.forEach(([a, b], i) => {
+    const posA = droneObjs[a].body.position;
+    const posB = droneObjs[b].body.position;
+
+    // Move line endpoints to follow drones
+    const attr = commLines[i].geo.attributes.position;
+    attr.setXYZ(0, posA.x, posA.y, posA.z);
+    attr.setXYZ(1, posB.x, posB.y, posB.z);
+    attr.needsUpdate = true;
+    commLines[i].line.computeLineDistances();
+
+    // Animate dash flow (negative = forward direction)
+    commLines[i].mat.dashOffset -= 0.05;
+
+    // Update distance label at midpoint
+    const mid  = posA.clone().lerp(posB, 0.5);
+    mid.y     += 6;                            // float slightly above the line
+    commLines[i].distObj.position.copy(mid);
+    const dist = posA.distanceTo(posB).toFixed(0);
+    const na   = DRONE_NAMES[a].replace('DRONE-', 'D');
+    const nb   = DRONE_NAMES[b].replace('DRONE-', 'D');
+    commLines[i].distDiv.textContent = `${na} ↔ ${nb}  ${dist}u`;
+  });
+}
+
+// ─── Animate data packets flying between drones ───────────────────────────────
+function updatePackets() {
+  for (let i = activePackets.length - 1; i >= 0; i--) {
+    const p = activePackets[i];
+    p.t += p.speed;
+
+    if (p.t >= 1) {
+      scene.remove(p.mesh);
+      p.mesh.material.dispose();
+      activePackets.splice(i, 1);
+      continue;
+    }
+
+    const posA = droneObjs[p.fromIdx].body.position;
+    const posB = droneObjs[p.toIdx].body.position;
+
+    // Lerp along the path with a slight arc upward at mid-flight
+    p.mesh.position.lerpVectors(posA, posB, p.t);
+    p.mesh.position.y += Math.sin(p.t * Math.PI) * 10;
+
+    // Fade: brighten at centre, fade at endpoints
+    p.mesh.material.opacity          = 0.95 * Math.sin(p.t * Math.PI);
+    p.mesh.children[0].material.opacity = 0.20 * Math.sin(p.t * Math.PI);
+  }
+}
+
+// ─── Animation loop ───────────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  // Animate glow pulse even without new data
+  const t = _clock.getElapsedTime();
+  droneObjs.forEach((obj, i) => {
+    if (obj.body.children[0]) {
+      obj.body.children[0].material.opacity = 0.08 + 0.08 * Math.sin(t * 1.8 + i * 2);
+    }
+  });
+  updateCommLines();
+  updatePackets();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+}
+
+resize();
+animate();
+window.addEventListener('resize', resize);
+
+// ─── Drone Cards ──────────────────────────────────────────────────────────────
+function renderCards(drones) {
+  const container = document.getElementById('droneCards');
+  container.innerHTML = '';
+  drones.forEach((d, i) => {
+    const color    = COLORS_STR[i];
+    const batColor = d.battery > 50 ? '#2ecc71' : d.battery > 20 ? '#f39c12' : '#e74c3c';
+    const card = document.createElement('div');
+    card.className = `drone-card drone-${i}`;
+    card.innerHTML = `
+      <div>
+        <div class="drone-name" style="color:${color}">${d.id}</div>
+        <div class="drone-coords">alt: ${d.z}m</div>
+      </div>
+      <div class="drone-coords" style="text-align:center">
+        X:&nbsp;${d.x}<br>Y:&nbsp;${d.y}
+      </div>
+      <div class="drone-meta">
+        <div style="color:${batColor};font-size:18px;font-weight:700">${d.battery}%</div>
+        <div>${d.time_str}</div>
+      </div>
+      <div class="battery-bar">
+        <div class="battery-fill" style="width:${d.battery}%;background:${batColor}"></div>
+      </div>`;
+    container.appendChild(card);
+  });
+}
+
+// ─── Communication Log ────────────────────────────────────────────────────────
+function renderLog(txLog) {
+  const el = document.getElementById('logList');
+  el.innerHTML = '';
+  txLog.forEach(entry => {
+    const idx = DRONE_NAMES.indexOf(entry.drone);
+    const div = document.createElement('div');
+    div.className = 'log-entry';
+    div.innerHTML =
+      `<span class="log-time">${entry.time}</span>` +
+      `<span class="log-drone d${idx}">${entry.drone}</span>` +
+      `<span class="log-arrow">&rarr; chain</span>` +
+      `<span class="log-msg">${entry.msg}</span>`;
+    el.appendChild(div);
+  });
+}
+
+// ─── Polling ──────────────────────────────────────────────────────────────────
+async function fetchStatus() {
+  try {
+    const res  = await fetch('/api/status');
+    const data = await res.json();
+    document.getElementById('recordCount').textContent = data.record_count;
+    document.getElementById('serverTime').textContent  = data.server_time;
+    updateScene(data.drones);
+    if (data.record_count > _lastRecordCount && _lastRecordCount > 0) {
+      triggerBurst();
+    }
+    _lastRecordCount = data.record_count;
+    renderCards(data.drones);
+    renderLog(data.tx_log);
+  } catch (e) {
+    console.error('Fetch error:', e);
+  }
+}
+
+fetchStatus();
+setInterval(fetchStatus, 2000);
+</script>
+</body>
+</html>
